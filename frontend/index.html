@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+    <meta name="theme-color" content="#0a0e17">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="CodeAnalyzer">
+    <meta name="description" content="AI Code Analyzer & Learning Assistant - Learn, debug, and optimize Python code with static analysis and beginner-friendly explanations.">
+    <link rel="manifest" href="manifest.json">
+    <title>AI Code Analyzer & Learning Assistant</title>
+    <!-- Google Fonts: Inter for UI & JetBrains Mono for Code -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Application Header -->
+        <header class="app-header">
+            <div class="header-branding">
+                <div class="logo-icon">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="16 18 22 12 16 6"></polyline>
+                        <polyline points="8 6 2 12 8 18"></polyline>
+                    </svg>
+                </div>
+                <div class="header-titles">
+                    <h1>AI Code Analyzer &amp; Learning Assistant</h1>
+                    <p class="tagline">Analyze &bull; Explain &bull; Teach &bull; Improve</p>
+                </div>
+            </div>
+            <div class="header-status">
+                <span class="status-indicator">
+                    <span class="status-dot"></span>
+                    <span id="backend-status-text">Backend Ready</span>
+                </span>
+                <span class="version-badge">v1.0 Local</span>
+            </div>
+        </header>
+
+        <!-- Mobile Navigation Switcher (Tabs for smartphone screens) -->
+        <nav class="mobile-nav-tabs" aria-label="Mobile View Switcher">
+            <button type="button" class="mobile-tab-btn active" id="tab-btn-editor">
+                <span>📝</span>
+                <span>Code Editor</span>
+            </button>
+            <button type="button" class="mobile-tab-btn" id="tab-btn-results">
+                <span>🔍</span>
+                <span>Results &amp; Output</span>
+                <span class="mobile-badge-indicator" id="mobile-badge-indicator"></span>
+            </button>
+        </nav>
+
+        <!-- Main Workspace (Editor + Results Panels) -->
+        <main class="workspace-grid">
+            <!-- Left Column: Code Input Panel -->
+            <section class="panel editor-panel" aria-labelledby="editor-heading">
+                <div class="panel-header">
+                    <div class="panel-title-group">
+                        <span class="panel-icon">&#128196;</span>
+                        <h2 id="editor-heading">Source Code Input</h2>
+                    </div>
+
+                    <!-- Controls: Language & Mode Selection -->
+                    <div class="panel-controls">
+                        <div class="control-group">
+                            <label for="language-select">Language:</label>
+                            <select id="language-select" class="custom-select">
+                                <option value="python" selected>Python (.py)</option>
+                                <option value="javascript" disabled>JavaScript (V2)</option>
+                                <option value="cpp" disabled>C / C++ (V2)</option>
+                            </select>
+                        </div>
+
+                        <div class="control-group">
+                            <label for="mode-select">Mode:</label>
+                            <select id="mode-select" class="custom-select">
+                                <option value="student" selected>Student Mode (Hints first)</option>
+                                <option value="developer">Developer Mode (Technical)</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Editor Toolbar & Helper Actions -->
+                <div class="editor-toolbar">
+                    <div class="editor-file-tab">
+                        <span class="file-dot"></span>
+                        <span class="file-name">solution.py</span>
+                    </div>
+                    <div class="editor-quick-actions">
+                        <input type="file" id="file-upload-input" accept=".py,.txt" style="display: none;" />
+                        <button type="button" id="btn-upload-file" class="btn-text" title="Upload a Python file from your computer">Upload .py</button>
+                        <button type="button" id="btn-load-sample" class="btn-text">Load Sample Code</button>
+                        <button type="button" id="btn-clear-code" class="btn-text">Clear</button>
+                    </div>
+                </div>
+
+                <!-- Code Editor Area -->
+                <div class="editor-wrapper">
+                    <textarea 
+                        id="code-input" 
+                        class="code-textarea" 
+                        spellcheck="false" 
+                        autocorrect="off" 
+                        autocapitalize="none" 
+                        autocomplete="off"
+                        placeholder="# Paste or write your Python code here...&#10;# Example:&#10;def calculate_total(items):&#10;    total = 0&#10;    for item in items:&#10;        total += item&#10;    return total"
+                    ></textarea>
+                </div>
+
+                <!-- Editor Footer with Stats & Action Button -->
+                <div class="editor-footer">
+                    <div class="code-stats">
+                        <span id="line-count">Lines: 0</span>
+                        <span class="stat-separator">&bull;</span>
+                        <span id="char-count">Chars: 0</span>
+                    </div>
+                    <div class="editor-actions">
+                        <button type="button" id="btn-run" class="btn-secondary" title="Run code in isolated sandbox to see terminal output">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                                <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                            </svg>
+                            <span>Run Code</span>
+                        </button>
+                        <button type="button" id="btn-analyze" class="btn-primary" title="Analyze syntax, static quality, complexity & run code">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                <circle cx="12" cy="12" r="10"></circle>
+                                <polygon points="10 8 16 12 10 16 10 8"></polygon>
+                            </svg>
+                            <span>Analyze Code</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Right Column: Results & Feedback Panel -->
+            <section class="panel results-panel" aria-labelledby="results-heading">
+                <div class="panel-header">
+                    <div class="panel-title-group">
+                        <span class="panel-icon">&#128269;</span>
+                        <h2 id="results-heading">Analysis &amp; Feedback</h2>
+                    </div>
+                    <div class="panel-header-actions" style="display: flex; align-items: center; gap: 0.6rem;">
+                        <button type="button" id="btn-export-report" class="btn-text" style="display: none;" title="Download analysis report as Markdown">
+                            <span>📥</span>
+                            <span>Export Report</span>
+                        </button>
+                        <div class="results-badge" id="results-badge">Awaiting Code</div>
+                    </div>
+                </div>
+
+                <!-- Results Content Container -->
+                <div class="results-body" id="results-container">
+                    <!-- Default Placeholder State -->
+                    <div class="placeholder-state" id="placeholder-state">
+                        <div class="placeholder-icon">
+                            <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                <polyline points="14 2 14 8 20 8"></polyline>
+                                <line x1="16" y1="13" x2="8" y2="13"></line>
+                                <line x1="16" y1="17" x2="8" y2="17"></line>
+                                <polyline points="10 9 9 9 8 9"></polyline>
+                            </svg>
+                        </div>
+                        <h3>Ready to Analyze</h3>
+                        <p>Write or paste your Python code in the editor on the left and click <strong>Analyze Code</strong>.</p>
+                        <ul class="features-preview-list">
+                            <li><span>&#10003;</span> Safe AST-based syntax error detection</li>
+                            <li><span>&#10003;</span> Static code quality and complexity warnings</li>
+                            <li><span>&#10003;</span> Beginner-friendly learning hints (Student Mode)</li>
+                        </ul>
+                    </div>
+
+                    <!-- Dynamic Output Area (Populated in upcoming stages) -->
+                    <div class="results-output" id="results-output" style="display: none;"></div>
+                </div>
+            </section>
+        </main>
+
+        <!-- Privacy & Security Notice Footer -->
+        <footer class="app-footer">
+            <p>
+                <span class="privacy-icon">&#128274;</span>
+                <strong>Privacy Guaranteed:</strong> In-memory analysis only. No accounts, profiles, or permanent code storage.
+            </p>
+        </footer>
+    </div>
+
+    <!-- Frontend Logic Script -->
+    <script src="script.js"></script>
+</body>
+</html>
