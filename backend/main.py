@@ -5,22 +5,20 @@ Stage 4: Syntax, Quality, Complexity, AI Explanations & Isolated Code Execution 
 """
 
 from typing import Optional, Dict, Any
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-# Import analyzers, runner, and AI modules
+# Import analyzers and AI modules (runner is omitted to guarantee no public code execution)
 try:
     from backend.analyzer.syntax import analyze_syntax
     from backend.analyzer.complexity import analyze_complexity
     from backend.analyzer.quality import analyze_quality
-    from backend.analyzer.runner import run_python_code
     from backend.ai.client import AIClient
 except ImportError:
     from analyzer.syntax import analyze_syntax
     from analyzer.complexity import analyze_complexity
     from analyzer.quality import analyze_quality
-    from analyzer.runner import run_python_code
     from ai.client import AIClient
 
 
@@ -74,7 +72,7 @@ def root():
         "message": "AI Code Analyzer API is running.",
         "docs": "/docs",
         "health": "/health",
-        "stage": "Stage 4 - Syntax, Quality, Complexity, AI Explanations & Safe Code Execution Active"
+        "stage": "Stage 4 - Syntax, Quality, Complexity & AI Explanations Active (Static Analysis Demo)"
     }
 
 
@@ -91,14 +89,15 @@ def health_check():
 @app.post("/analyze")
 def analyze_code(request: AnalyzeRequest):
     """
-    Analyzes submitted source code and safely runs valid code to produce program output.
+    Analyzes submitted Python source code using static analysis only.
+    Safe for public demo deployment (code execution is disabled).
 
     Pipeline:
     1. Validates language and non-empty code.
     2. Runs AST syntax verification.
     3. If valid, runs static quality and complexity checks.
-    4. Executes the code inside an isolated sandbox child process to capture stdout/output.
-    5. Returns structured JSON report containing analysis findings and program execution output.
+    4. Detects nested loops and correlates with complexity.
+    5. Returns structured JSON report (without executing code).
     """
     selected_language = request.language.strip().lower() if request.language else "python"
 
@@ -143,13 +142,7 @@ def analyze_code(request: AnalyzeRequest):
             "syntax": syntax_result,
             "complexity": None,
             "issues": [],
-            "execution": {
-                "status": "syntax_error",
-                "stdout": "",
-                "stderr": f"Cannot execute: Syntax error at line {syntax_result['line']}: {syntax_result['message']}",
-                "exit_code": 1,
-                "execution_time_ms": 0.0
-            },
+            "execution": None,
             "summary": {
                 "has_errors": True,
                 "warnings_count": 0,
@@ -164,7 +157,7 @@ def analyze_code(request: AnalyzeRequest):
     # Step 3: Run static code quality checks
     quality_issues = analyze_quality(request.code)
 
-    # Correlate nested loops if detected at depth >= 2
+    # Step 4: Correlate nested loops if detected at depth >= 2
     if complexity_result["max_loop_depth"] >= 2:
         inner_line = None
         if len(complexity_result.get("loops", [])) > 1:
@@ -180,9 +173,6 @@ def analyze_code(request: AnalyzeRequest):
             "suggestion": "Consider replacing the inner loop with a set or dictionary lookup to reduce time complexity to O(n)."
         })
 
-    # Step 4: Safely execute code in isolated child process to capture execution output
-    execution_result = run_python_code(request.code)
-
     warnings_count = sum(1 for item in quality_issues if item.get("severity") in ("warning", "security"))
     suggestions_count = sum(1 for item in quality_issues if item.get("severity") == "suggestion")
 
@@ -193,7 +183,7 @@ def analyze_code(request: AnalyzeRequest):
         "syntax": syntax_result,
         "complexity": complexity_result,
         "issues": quality_issues,
-        "execution": execution_result,
+        "execution": None,
         "summary": {
             "has_errors": False,
             "warnings_count": warnings_count,
@@ -203,39 +193,17 @@ def analyze_code(request: AnalyzeRequest):
     }
 
 
-@app.post("/run")
-def run_code_endpoint(request: RunRequest):
+@app.api_route("/run", methods=["GET", "POST"])
+def run_code_endpoint(request: Optional[RunRequest] = None):
     """
-    POST /run: Safely runs Python code in an isolated child process sandbox and returns stdout/stderr.
+    /run: Code execution endpoint.
+    Disabled for public portfolio demo deployment to prevent remote code execution.
+    Returns HTTP 403 Forbidden.
     """
-    if not request.code or not request.code.strip():
-        return {
-            "status": "empty_input",
-            "message": "Please enter or paste some Python code to run.",
-            "execution": None
-        }
-
-    # Verify syntax first
-    syntax = analyze_syntax(request.code)
-    if not syntax["is_valid"]:
-        return {
-            "status": "syntax_error",
-            "syntax": syntax,
-            "execution": {
-                "status": "syntax_error",
-                "stdout": "",
-                "stderr": f"SyntaxError at line {syntax['line']}: {syntax['message']}",
-                "exit_code": 1,
-                "execution_time_ms": 0.0
-            }
-        }
-
-    execution = run_python_code(request.code)
-    return {
-        "status": "success",
-        "syntax": syntax,
-        "execution": execution
-    }
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Code execution is disabled in this public portfolio demo. Static analysis is available."
+    )
 
 
 @app.post("/explain")

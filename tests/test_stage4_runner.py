@@ -73,27 +73,30 @@ def test_runner_timeout_safety():
 
 
 def test_api_run_endpoint():
-    """Verify the POST /run endpoint directly."""
+    """Verify that POST /run returns HTTP 403 Forbidden for public demo safety."""
+    from fastapi import HTTPException
     req = RunRequest(code='print("Direct /run test")', language="python")
-    resp = run_code_endpoint(req)
-
-    print("\n--- Test 5: POST /run Endpoint ---")
-    assert resp["status"] == "success"
-    assert "Direct /run test" in resp["execution"]["stdout"]
-    print("PASSED: /run endpoint returned successful execution.")
+    print("\n--- Test 5: POST /run Endpoint (403 Forbidden) ---")
+    try:
+        run_code_endpoint(req)
+        assert False, "Expected HTTPException 403 Forbidden"
+    except HTTPException as exc:
+        assert exc.status_code == 403
+        assert "Code execution is disabled in this public portfolio demo" in exc.detail
+        print("PASSED: /run endpoint safely returns HTTP 403 Forbidden.")
 
 
 def test_api_analyze_with_execution_output():
-    """Verify that POST /analyze executes valid code and returns output."""
+    """Verify that POST /analyze performs static analysis and never executes code."""
     req = AnalyzeRequest(code='print("Analyze and Run")', language="python", mode="student")
     resp = analyze_code(req)
 
-    print("\n--- Test 6: POST /analyze with Output Section ---")
+    print("\n--- Test 6: POST /analyze Static Analysis Safety ---")
     assert resp["status"] == "success"
-    assert "execution" in resp
-    assert resp["execution"]["status"] == "success"
-    assert "Analyze and Run" in resp["execution"]["stdout"]
-    print("PASSED: /analyze includes program execution output.")
+    assert resp.get("execution") is None
+    assert resp["syntax"]["is_valid"] is True
+    assert "complexity" in resp
+    print("PASSED: /analyze performs static analysis with execution disabled.")
 
 
 if __name__ == "__main__":

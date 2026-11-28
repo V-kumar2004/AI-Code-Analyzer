@@ -1,9 +1,9 @@
 /**
- * AI Code Analyzer & Learning Assistant - Frontend Logic (Stage 4)
- * Integrates Static Analysis with Safe Program Execution and AI Explanations.
+ * AI Code Analyzer & Learning Assistant - Frontend Logic (Public Portfolio Demo)
+ * Integrates Static Analysis with AI Explanations.
  * Features:
  * - Deterministic Syntax, Quality & Complexity Analysis
- * - Safe Subprocess Program Execution with live Output Console
+ * - Safe Public Demo: Code execution disabled for security
  * - Interactive 'Why?' Concept Explanations with progressive hints
  * - 'Show AI Fix' with 1-click 'Apply to Editor'
  */
@@ -820,7 +820,7 @@ for i in range(len(numbers)):
                         <ol style="margin-left: 1.25rem; margin-top: 0.25rem;">
                             <li>Open a terminal in your project root.</li>
                             <li>Run: <code>.\\.venv\\Scripts\\uvicorn backend.main:app --reload --port 8000</code></li>
-                            <li>Once the backend starts, click <strong>Analyze Code</strong> or <strong>Run Code</strong> again.</li>
+                            <li>Once the backend starts, click <strong>Analyze Code</strong> again.</li>
                         </ol>
                     </div>
                 </div>
@@ -830,95 +830,51 @@ for i in range(len(numbers)):
 
     /**
      * RUN CODE BUTTON HANDLER
-     * Executes the code immediately in the isolated child process sandbox and displays output!
+     * Code execution is disabled in this public portfolio demo.
+     * Shows a clear informative message and directs user to static analysis.
      */
     if (btnRun) {
-        btnRun.addEventListener('click', async () => {
-            const selectedLang = languageSelect.value;
-            const rawCode = codeInput.value;
-
-            if (selectedLang !== 'python') {
-                showUnsupportedLanguage(selectedLang);
-                return;
-            }
-
-            if (!rawCode.trim()) {
-                showEmptyInputMessage();
-                codeInput.focus();
-                return;
-            }
-
-            setRunLoading(true);
+        btnRun.addEventListener('click', () => {
             switchMobileTab('results');
 
             placeholderState.style.display = 'none';
             resultsOutput.style.display = 'flex';
+            resultsBadge.textContent = 'Execution Disabled';
+            resultsBadge.style.color = 'var(--warning-amber)';
+
             resultsOutput.innerHTML = `
-                <div class="loading-container">
-                    <div class="loading-spinner-large"></div>
-                    <p>Executing Python code in isolated sandbox...</p>
-                    <span style="font-size: 0.78rem; color: var(--text-muted);">Process isolation &bull; 3.0s runtime timeout</span>
+                <div class="result-card result-card-warning">
+                    <div class="result-card-header">
+                        <span class="result-card-icon">⚠️</span>
+                        <div>
+                            <h3 class="result-card-title">Code Execution Disabled</h3>
+                            <p class="result-card-subtitle">Public Portfolio Demo Mode</p>
+                        </div>
+                    </div>
+                    <div class="result-card-body">
+                        <p>Code execution is disabled in this public portfolio demo. Static analysis is available.</p>
+                        <div style="margin-top: 1rem;">
+                            <button type="button" class="btn-primary" id="btn-demo-analyze-prompt" style="display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1.1rem; font-size: 0.88rem; border: none; cursor: pointer; border-radius: var(--radius-sm);">
+                                <span>🔍</span>
+                                <span>Run Static Analysis</span>
+                            </button>
+                        </div>
+                    </div>
                 </div>
             `;
 
-            try {
-                const response = await fetch(`${API_BASE_URL}/run`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({
-                        code: rawCode,
-                        language: selectedLang
-                    })
+            const demoAnalyzePrompt = document.getElementById('btn-demo-analyze-prompt');
+            if (demoAnalyzePrompt) {
+                demoAnalyzePrompt.addEventListener('click', () => {
+                    btnAnalyze.click();
                 });
-
-                if (!response.ok) {
-                    throw new Error(`Server returned HTTP ${response.status}`);
-                }
-
-                const data = await response.json();
-
-                // If syntax error prevented execution
-                if (data.status === 'syntax_error') {
-                    displayAnalysisResults({
-                        syntax: data.syntax,
-                        issues: [],
-                        complexity: null,
-                        summary: { has_errors: true }
-                    }, rawCode);
-                    return;
-                }
-
-                // Code executed!
-                const isSuccess = data.execution && data.execution.status === 'success';
-                resultsBadge.textContent = isSuccess ? 'Output Ready' : 'Execution Error';
-                resultsBadge.style.color = isSuccess ? 'var(--success-green)' : 'var(--danger-rose)';
-
-                resultsOutput.innerHTML = `
-                    <div class="result-card result-card-success" style="padding: 0.85rem 1.25rem;">
-                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                            <span style="font-weight: 600; color: var(--text-primary); font-size: 0.95rem;">
-                                ${isSuccess ? '✅ Program Executed Successfully' : '⚠️ Execution Terminated with Errors'}
-                            </span>
-                            <span class="badge-pill ${isSuccess ? 'badge-pill-success' : 'badge-pill-danger'}">
-                                ${data.execution ? `${data.execution.execution_time_ms} ms` : ''}
-                            </span>
-                        </div>
-                    </div>
-                    ${buildExecutionOutputHtml(data.execution)}
-                `;
-
-            } catch (error) {
-                console.error('Run code request failed:', error);
-                displayConnectionError(error);
-            } finally {
-                setRunLoading(false);
             }
         });
     }
 
     /**
      * ANALYZE CODE BUTTON HANDLER
-     * Analyzes syntax, quality, complexity AND executes code to show live output!
+     * Analyzes syntax, quality, complexity and generates learning insights!
      */
     if (btnAnalyze) {
         btnAnalyze.addEventListener('click', async () => {
@@ -945,8 +901,8 @@ for i in range(len(numbers)):
             resultsOutput.innerHTML = `
                 <div class="loading-container">
                     <div class="loading-spinner-large"></div>
-                    <p>Analyzing AST &amp; executing in isolated sandbox...</p>
-                    <span style="font-size: 0.78rem; color: var(--text-muted);">Syntax check &bull; Complexity &bull; Output capture</span>
+                    <p>Analyzing Python code AST &amp; quality...</p>
+                    <span style="font-size: 0.78rem; color: var(--text-muted);">Syntax check &bull; Complexity estimation &bull; Static patterns</span>
                 </div>
             `;
 
