@@ -1,2 +1,10 @@
+[project]
+name = "ai-code-analyzer"
+version = "1.0.0"
+dependencies = [
+    "fastapi>=0.110.0",
+    "uvicorn>=0.29.0"
+]
+
 [tool.vercel]
 entrypoint = "backend.main:app"
