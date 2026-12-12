@@ -38,7 +38,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // - On Phone via Wi-Fi: automatically connects to host IP e.g. http://10.89.211.108:8000
     const isFileProtocol = window.location.protocol === 'file:';
     const currentHost = (isFileProtocol || !window.location.hostname) ? '127.0.0.1' : window.location.hostname;
-    const API_BASE_URL = `http://${currentHost}:8000`;
+   const API_BASE_URL = window.API_BASE_URL || "http://localhost:8000";
 
     // Sample Python program for testing (from SRS Section 24)
     const samplePythonCode = `# Sample Python code for testing (nested loops O(n²))
