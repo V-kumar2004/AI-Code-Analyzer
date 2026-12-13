@@ -1,12 +1,12 @@
 {
   "name": "AI Code Analyzer & Learning Assistant",
   "short_name": "CodeAnalyzer",
-  "description": "Static code analyzer, Big-O complexity estimator, and interactive Python learning assistant.",
+  "description": "Static Python code analyzer, complexity estimator, and guided concept learning workbench.",
   "start_url": "./index.html",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#0a0e17",
-  "theme_color": "#0a0e17",
+  "background_color": "#F7F6F2",
+  "theme_color": "#0F5257",
   "icons": [
     {
       "src": "icon.png",
@@ -15,4 +15,3 @@
     }
   ]
 }
-

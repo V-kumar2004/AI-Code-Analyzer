@@ -2,19 +2,16 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
-    <meta name="theme-color" content="#0a0e17">
-    <meta name="mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <meta name="apple-mobile-web-app-title" content="CodeAnalyzer">
-    <meta name="description" content="AI Code Analyzer & Learning Assistant - Learn, debug, and optimize Python code with static analysis and beginner-friendly explanations.">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#F7F6F2" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#121316" media="(prefers-color-scheme: dark)">
+    <meta name="description" content="Static Python code analyzer, complexity estimator, and step-by-step concept learning workbench.">
     <link rel="manifest" href="manifest.json">
-    <title>AI Code Analyzer & Learning Assistant</title>
-    <!-- Google Fonts: Inter for UI & JetBrains Mono for Code -->
+    <title>AI Code Analyzer &amp; Learning Assistant</title>
+    <!-- IBM Plex Sans (UI & explanations) + IBM Plex Mono (code, line numbers & Big-O metrics) -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -22,116 +19,122 @@
         <!-- Application Header -->
         <header class="app-header">
             <div class="header-branding">
-                <div class="logo-icon">
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="16 18 22 12 16 6"></polyline>
-                        <polyline points="8 6 2 12 8 18"></polyline>
+                <div class="logo-mark" aria-hidden="true">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="6" cy="6" r="2.5"></circle>
+                        <circle cx="18" cy="10" r="2.5"></circle>
+                        <circle cx="18" cy="18" r="2.5"></circle>
+                        <path d="M6 8.5V16a2 2 0 0 0 2 2h7.5"></path>
+                        <path d="M6 10h9.5"></path>
                     </svg>
                 </div>
                 <div class="header-titles">
                     <h1>AI Code Analyzer &amp; Learning Assistant</h1>
-                    <p class="tagline">Analyze &bull; Explain &bull; Teach &bull; Improve</p>
+                    <p class="tagline">Static Python diagnostics, complexity analysis, and step-by-step explanations</p>
                 </div>
             </div>
+
             <div class="header-status">
-                <span class="status-indicator">
-                    <span class="status-dot"></span>
-                    <span id="backend-status-text">Backend Ready</span>
+                <span class="status-indicator" id="connection-indicator" data-state="checking">
+                    <svg class="status-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9"></circle>
+                    </svg>
+                    <span id="backend-status-text">Checking backend...</span>
                 </span>
-                <span class="version-badge">v1.0 Local</span>
+                <button type="button" id="btn-theme-toggle" class="btn-theme-toggle" aria-label="Switch color theme" title="Toggle light or dark theme">
+                    <svg class="theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="4"></circle>
+                        <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+                    </svg>
+                    <svg class="theme-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+                    </svg>
+                    <span id="theme-toggle-label">Theme</span>
+                </button>
             </div>
         </header>
 
-        <!-- Mobile Navigation Switcher (Tabs for smartphone screens) -->
-        <nav class="mobile-nav-tabs" aria-label="Mobile View Switcher">
+        <!-- Mobile / Narrow View Switcher -->
+        <nav class="mobile-nav-tabs" aria-label="Workspace view switcher">
             <button type="button" class="mobile-tab-btn active" id="tab-btn-editor">
-                <span>📝</span>
                 <span>Code Editor</span>
             </button>
             <button type="button" class="mobile-tab-btn" id="tab-btn-results">
-                <span>🔍</span>
-                <span>Results &amp; Output</span>
-                <span class="mobile-badge-indicator" id="mobile-badge-indicator"></span>
+                <span>Analysis Report</span>
+                <span class="mobile-badge-indicator" id="mobile-badge-indicator" aria-live="polite"></span>
             </button>
         </nav>
 
-        <!-- Main Workspace (Editor + Results Panels) -->
+        <!-- Main Split Workbench (Sticky Editor + Scrollable Report) -->
         <main class="workspace-grid">
             <!-- Left Column: Code Input Panel -->
             <section class="panel editor-panel" aria-labelledby="editor-heading">
                 <div class="panel-header">
                     <div class="panel-title-group">
-                        <span class="panel-icon">&#128196;</span>
-                        <h2 id="editor-heading">Source Code Input</h2>
+                        <h2 id="editor-heading">Source Code</h2>
+                        <span class="editor-file-name">solution.py</span>
                     </div>
 
-                    <!-- Controls: Language & Mode Selection -->
                     <div class="panel-controls">
                         <div class="control-group">
-                            <label for="language-select">Language:</label>
+                            <label for="language-select">Language</label>
                             <select id="language-select" class="custom-select">
                                 <option value="python" selected>Python (.py)</option>
-                                <option value="javascript" disabled>JavaScript (V2)</option>
-                                <option value="cpp" disabled>C / C++ (V2)</option>
+                                <option value="javascript" disabled>JavaScript (Planned)</option>
+                                <option value="cpp" disabled>C / C++ (Planned)</option>
                             </select>
                         </div>
 
                         <div class="control-group">
-                            <label for="mode-select">Mode:</label>
+                            <label for="mode-select">Mode</label>
                             <select id="mode-select" class="custom-select">
-                                <option value="student" selected>Student Mode (Hints first)</option>
-                                <option value="developer">Developer Mode (Technical)</option>
+                                <option value="student" selected>Student (Hints first)</option>
+                                <option value="developer">Developer (Technical)</option>
                             </select>
                         </div>
                     </div>
                 </div>
 
-                <!-- Editor Toolbar & Helper Actions -->
+                <!-- Editor Utility Bar -->
                 <div class="editor-toolbar">
-                    <div class="editor-file-tab">
-                        <span class="file-dot"></span>
-                        <span class="file-name">solution.py</span>
-                    </div>
+                    <span class="editor-helper-text">Paste code or drop a <code>.py</code> file</span>
                     <div class="editor-quick-actions">
-                        <input type="file" id="file-upload-input" accept=".py,.txt" style="display: none;" />
-                        <button type="button" id="btn-upload-file" class="btn-text" title="Upload a Python file from your computer">Upload .py</button>
-                        <button type="button" id="btn-load-sample" class="btn-text">Load Sample Code</button>
+                        <input type="file" id="file-upload-input" accept=".py,.txt" hidden />
+                        <button type="button" id="btn-upload-file" class="btn-text">Upload .py</button>
+                        <button type="button" id="btn-load-sample" class="btn-text">Load Sample</button>
                         <button type="button" id="btn-clear-code" class="btn-text">Clear</button>
                     </div>
                 </div>
 
-                <!-- Code Editor Area -->
+                <!-- Code Editor with Synchronized Line Number Gutter -->
                 <div class="editor-wrapper">
-                    <textarea 
-                        id="code-input" 
-                        class="code-textarea" 
-                        spellcheck="false" 
-                        autocorrect="off" 
-                        autocapitalize="none" 
+                    <div class="editor-gutter" id="editor-gutter" aria-hidden="true"><span>1</span></div>
+                    <label for="code-input" class="sr-only">Python source code editor</label>
+                    <textarea
+                        id="code-input"
+                        class="code-textarea"
+                        spellcheck="false"
+                        autocorrect="off"
+                        autocapitalize="none"
                         autocomplete="off"
-                        placeholder="# Paste or write your Python code here...&#10;# Example:&#10;def calculate_total(items):&#10;    total = 0&#10;    for item in items:&#10;        total += item&#10;    return total"
+                        aria-label="Python source code editor"
+                        placeholder="# Paste or type Python code here&#10;def sum_items(items):&#10;    total = 0&#10;    for item in items:&#10;        total += item&#10;    return total"
                     ></textarea>
                 </div>
 
-                <!-- Editor Footer with Stats & Action Button -->
+                <!-- Editor Footer: Metrics + Primary Action -->
                 <div class="editor-footer">
                     <div class="code-stats">
                         <span id="line-count">Lines: 0</span>
-                        <span class="stat-separator">&bull;</span>
+                        <span class="stat-divider" aria-hidden="true">/</span>
                         <span id="char-count">Chars: 0</span>
+                        <span class="shortcut-hint" aria-hidden="true"><kbd>Ctrl</kbd>+<kbd>Enter</kbd></span>
                     </div>
                     <div class="editor-actions">
-                        <button type="button" id="btn-run" class="btn-secondary" title="Run code in isolated sandbox to see terminal output">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
-                                <polygon points="5 3 19 12 5 21 5 3"></polygon>
-                            </svg>
-                            <span>Run Code</span>
+                        <button type="button" id="btn-run" class="btn-secondary" title="Code execution is turned off in this public demo">
+                            <span>Run (Demo Off)</span>
                         </button>
-                        <button type="button" id="btn-analyze" class="btn-primary" title="Analyze syntax, static quality, complexity & run code">
-                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <circle cx="12" cy="12" r="10"></circle>
-                                <polygon points="10 8 16 12 10 16 10 8"></polygon>
-                            </svg>
+                        <button type="button" id="btn-analyze" class="btn-primary" title="Analyze syntax, complexity, and static patterns (Ctrl+Enter)">
                             <span>Analyze Code</span>
                         </button>
                     </div>
@@ -142,41 +145,44 @@
             <section class="panel results-panel" aria-labelledby="results-heading">
                 <div class="panel-header">
                     <div class="panel-title-group">
-                        <span class="panel-icon">&#128269;</span>
-                        <h2 id="results-heading">Analysis &amp; Feedback</h2>
+                        <h2 id="results-heading">Diagnostics &amp; Explanations</h2>
                     </div>
-                    <div class="panel-header-actions" style="display: flex; align-items: center; gap: 0.6rem;">
+                    <div class="panel-header-actions">
                         <button type="button" id="btn-export-report" class="btn-text" style="display: none;" title="Download analysis report as Markdown">
-                            <span>📥</span>
-                            <span>Export Report</span>
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                                <polyline points="7 10 12 15 17 10"></polyline>
+                                <line x1="12" y1="15" x2="12" y2="3"></line>
+                            </svg>
+                            <span>Export .md</span>
                         </button>
-                        <div class="results-badge" id="results-badge">Awaiting Code</div>
+                        <div class="results-badge" id="results-badge" aria-live="polite">Ready</div>
                     </div>
                 </div>
 
                 <!-- Results Content Container -->
                 <div class="results-body" id="results-container">
-                    <!-- Default Placeholder State -->
+                    <!-- Empty / Initial State -->
                     <div class="placeholder-state" id="placeholder-state">
-                        <div class="placeholder-icon">
-                            <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
-                                <polyline points="14 2 14 8 20 8"></polyline>
-                                <line x1="16" y1="13" x2="8" y2="13"></line>
-                                <line x1="16" y1="17" x2="8" y2="17"></line>
-                                <polyline points="10 9 9 9 8 9"></polyline>
-                            </svg>
-                        </div>
-                        <h3>Ready to Analyze</h3>
-                        <p>Write or paste your Python code in the editor on the left and click <strong>Analyze Code</strong>.</p>
+                        <h3>No analysis run yet</h3>
+                        <p>Enter Python code on the left or load the sample program, then select <strong>Analyze Code</strong> to inspect:</p>
                         <ul class="features-preview-list">
-                            <li><span>&#10003;</span> Safe AST-based syntax error detection</li>
-                            <li><span>&#10003;</span> Static code quality and complexity warnings</li>
-                            <li><span>&#10003;</span> Beginner-friendly learning hints (Student Mode)</li>
+                            <li>
+                                <strong>Syntax verification</strong>
+                                <span>Exact AST line and column reporting without running untrusted code.</span>
+                            </li>
+                            <li>
+                                <strong>Complexity &amp; pattern checks</strong>
+                                <span>Loop nesting depth, Big-O estimates, and common Python pitfalls.</span>
+                            </li>
+                            <li>
+                                <strong>Guided explanations</strong>
+                                <span>Step-by-step hints in Student Mode or concise notes in Developer Mode.</span>
+                            </li>
                         </ul>
                     </div>
 
-                    <!-- Dynamic Output Area (Populated in upcoming stages) -->
+                    <!-- Dynamic Output Area -->
                     <div class="results-output" id="results-output" style="display: none;"></div>
                 </div>
             </section>
@@ -184,17 +190,14 @@
 
         <!-- Privacy & Security Notice Footer -->
         <footer class="app-footer">
-            <p>
-                <span class="privacy-icon">&#128274;</span>
-                <strong>Privacy Guaranteed:</strong> In-memory analysis only. No accounts, profiles, or permanent code storage.
-            </p>
+            <p>In-memory static analysis only. No accounts, profiles, or permanent source code storage. Untrusted code is never executed on the server.</p>
         </footer>
     </div>
 
-   <!-- API Configuration -->
-<script src="config.js"></script>
+    <!-- API Configuration -->
+    <script src="config.js"></script>
 
-<!-- Frontend Logic Script -->
-<script src="script.js"></script>
+    <!-- Frontend Logic Script -->
+    <script src="script.js"></script>
 </body>
 </html>

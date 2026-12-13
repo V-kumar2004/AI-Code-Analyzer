@@ -1,16 +1,12 @@
 /**
- * AI Code Analyzer & Learning Assistant - Frontend Logic (Public Portfolio Demo)
- * Integrates Static Analysis with AI Explanations.
- * Features:
- * - Deterministic Syntax, Quality & Complexity Analysis
- * - Safe Public Demo: Code execution disabled for security
- * - Interactive 'Why?' Concept Explanations with progressive hints
- * - 'Show AI Fix' with 1-click 'Apply to Editor'
+ * AI Code Analyzer & Learning Assistant - Frontend Logic
+ * Integrates deterministic Python AST static analysis with interactive concept explanations.
  */
 
 document.addEventListener('DOMContentLoaded', () => {
     // DOM Elements
     const codeInput = document.getElementById('code-input');
+    const editorGutter = document.getElementById('editor-gutter');
     const lineCountEl = document.getElementById('line-count');
     const charCountEl = document.getElementById('char-count');
     const btnRun = document.getElementById('btn-run');
@@ -20,28 +16,28 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnUploadFile = document.getElementById('btn-upload-file');
     const fileUploadInput = document.getElementById('file-upload-input');
     const btnExportReport = document.getElementById('btn-export-report');
-    const fileNameEl = document.querySelector('.file-name');
+    const btnThemeToggle = document.getElementById('btn-theme-toggle');
+    const themeToggleLabel = document.getElementById('theme-toggle-label');
+    const fileNameEl = document.querySelector('.editor-file-name');
     const editorWrapper = document.querySelector('.editor-wrapper');
     const languageSelect = document.getElementById('language-select');
     const modeSelect = document.getElementById('mode-select');
     const resultsBadge = document.getElementById('results-badge');
     const placeholderState = document.getElementById('placeholder-state');
     const resultsOutput = document.getElementById('results-output');
+    const connectionIndicator = document.getElementById('connection-indicator');
     const backendStatusText = document.getElementById('backend-status-text');
     const tabBtnEditor = document.getElementById('tab-btn-editor');
     const tabBtnResults = document.getElementById('tab-btn-results');
+    const mobileBadgeIndicator = document.getElementById('mobile-badge-indicator');
     const editorPanel = document.querySelector('.editor-panel');
     const resultsPanel = document.querySelector('.results-panel');
 
-    // Automatically resolve backend host:
-    // - On PC: http://localhost:8000 or http://127.0.0.1:8000
-    // - On Phone via Wi-Fi: automatically connects to host IP e.g. http://10.89.211.108:8000
-    const isFileProtocol = window.location.protocol === 'file:';
-    const currentHost = (isFileProtocol || !window.location.hostname) ? '127.0.0.1' : window.location.hostname;
-   const API_BASE_URL = window.API_BASE_URL || "http://localhost:8000";
+    const MOBILE_BREAKPOINT = 820;
+    const API_BASE_URL = window.API_BASE_URL || 'http://localhost:8000';
 
     // Sample Python program for testing (from SRS Section 24)
-    const samplePythonCode = `# Sample Python code for testing (nested loops O(n²))
+    const samplePythonCode = `# Sample Python code (nested loops O(n²))
 numbers = [1, 2, 3, 4, 5]
 
 for i in range(len(numbers)):
@@ -53,12 +49,77 @@ for i in range(len(numbers)):
     // State cache
     let currentAnalysisData = null;
     let currentRawCode = '';
+    let highlightedLine = null;
+    let issueLines = new Set();
     const defaultAnalyzeBtnHtml = btnAnalyze ? btnAnalyze.innerHTML : '';
-    const defaultRunBtnHtml = btnRun ? btnRun.innerHTML : '';
 
     /**
-     * Update line and character counters
+     * Theme switcher (respects OS prefers-color-scheme by default)
      */
+    function getEffectiveTheme() {
+        const explicit = document.documentElement.getAttribute('data-theme');
+        if (explicit === 'dark' || explicit === 'light') return explicit;
+        return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+
+    function syncThemeLabel() {
+        if (!themeToggleLabel) return;
+        const current = getEffectiveTheme();
+        themeToggleLabel.textContent = current === 'dark' ? 'Light' : 'Dark';
+        if (btnThemeToggle) {
+            btnThemeToggle.setAttribute('aria-label', current === 'dark' ? 'Switch to light theme' : 'Switch to dark theme');
+        }
+    }
+
+    try {
+        const savedTheme = localStorage.getItem('code_analyzer_theme');
+        if (savedTheme === 'light' || savedTheme === 'dark') {
+            document.documentElement.setAttribute('data-theme', savedTheme);
+        }
+    } catch (_) {
+        // Ignore storage errors in restricted environments
+    }
+    syncThemeLabel();
+
+    if (btnThemeToggle) {
+        btnThemeToggle.addEventListener('click', () => {
+            const next = getEffectiveTheme() === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', next);
+            try {
+                localStorage.setItem('code_analyzer_theme', next);
+            } catch (_) {
+                // Ignore storage errors
+            }
+            syncThemeLabel();
+        });
+    }
+
+    if (window.matchMedia) {
+        window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncThemeLabel);
+    }
+
+    /**
+     * Update line count, character count, and synchronized editor line-number gutter
+     */
+    function updateGutter(lineTotal) {
+        if (!editorGutter) return;
+        const count = Math.max(1, lineTotal);
+        const frag = document.createDocumentFragment();
+        for (let i = 1; i <= count; i++) {
+            const span = document.createElement('span');
+            span.textContent = String(i);
+            if (highlightedLine === i) {
+                span.className = 'is-highlighted';
+            } else if (issueLines.has(i)) {
+                span.className = 'has-issue';
+            }
+            frag.appendChild(span);
+        }
+        editorGutter.innerHTML = '';
+        editorGutter.appendChild(frag);
+        editorGutter.scrollTop = codeInput.scrollTop;
+    }
+
     function updateCounters() {
         const text = codeInput.value;
         const charCount = text.length;
@@ -66,10 +127,54 @@ for i in range(len(numbers)):
 
         lineCountEl.textContent = `Lines: ${lineCount}`;
         charCountEl.textContent = `Chars: ${charCount}`;
+        updateGutter(lineCount);
     }
 
     /**
-     * Enable Tab key to insert 4 spaces inside the code textarea
+     * Jump to and highlight a 1-based source line in the editor
+     */
+    function jumpToLine(lineNum) {
+        const target = parseInt(lineNum, 10);
+        if (!target || target < 1) return;
+
+        const lines = codeInput.value.split('\n');
+        const clampedLine = Math.min(target, lines.length);
+        highlightedLine = clampedLine;
+
+        let offset = 0;
+        for (let i = 0; i < clampedLine - 1; i++) {
+            offset += lines[i].length + 1;
+        }
+        const lineEnd = offset + lines[clampedLine - 1].length;
+
+        if (window.innerWidth <= MOBILE_BREAKPOINT) {
+            switchMobileTab('editor');
+        }
+
+        updateGutter(lines.length);
+        codeInput.focus();
+        codeInput.setSelectionRange(offset, lineEnd);
+
+        const computed = window.getComputedStyle(codeInput);
+        const lineHeight = parseFloat(computed.lineHeight) || 22;
+        const desiredScroll = Math.max(0, (clampedLine - 3) * lineHeight);
+        codeInput.scrollTop = desiredScroll;
+        if (editorGutter) {
+            editorGutter.scrollTop = codeInput.scrollTop;
+        }
+    }
+
+    /**
+     * Keep gutter vertical scroll locked with textarea scroll
+     */
+    codeInput.addEventListener('scroll', () => {
+        if (editorGutter) {
+            editorGutter.scrollTop = codeInput.scrollTop;
+        }
+    });
+
+    /**
+     * Support Tab indentation and Ctrl/Cmd + Enter shortcut to analyze
      */
     codeInput.addEventListener('keydown', (e) => {
         if (e.key === 'Tab') {
@@ -79,29 +184,60 @@ for i in range(len(numbers)):
 
             codeInput.value = codeInput.value.substring(0, start) + '    ' + codeInput.value.substring(end);
             codeInput.selectionStart = codeInput.selectionEnd = start + 4;
+            highlightedLine = null;
             updateCounters();
+        } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault();
+            if (btnAnalyze && !btnAnalyze.disabled) {
+                btnAnalyze.click();
+            }
         }
     });
 
-    /**
-     * Listen for typing and pasting to update counters in real-time
-     */
-    codeInput.addEventListener('input', updateCounters);
+    codeInput.addEventListener('input', () => {
+        highlightedLine = null;
+        issueLines = new Set();
+        updateCounters();
+    });
 
     /**
-     * Load sample code button click
+     * Set results status pill label and semantic tone
+     */
+    function setResultsBadge(label, tone = 'neutral') {
+        resultsBadge.textContent = label;
+        resultsBadge.setAttribute('data-tone', tone);
+    }
+
+    function setMobileBadge(text) {
+        if (!mobileBadgeIndicator) return;
+        if (text) {
+            mobileBadgeIndicator.textContent = text;
+            mobileBadgeIndicator.classList.add('has-count');
+        } else {
+            mobileBadgeIndicator.textContent = '';
+            mobileBadgeIndicator.classList.remove('has-count');
+        }
+    }
+
+    /**
+     * Load sample code
      */
     btnLoadSample.addEventListener('click', () => {
         codeInput.value = samplePythonCode;
+        highlightedLine = null;
+        issueLines = new Set();
+        if (fileNameEl) fileNameEl.textContent = 'solution.py';
         updateCounters();
         codeInput.focus();
     });
 
     /**
-     * Clear code button click
+     * Clear editor and restore empty state
      */
     btnClearCode.addEventListener('click', () => {
         codeInput.value = '';
+        highlightedLine = null;
+        issueLines = new Set();
         currentAnalysisData = null;
         currentRawCode = '';
         if (btnExportReport) btnExportReport.style.display = 'none';
@@ -110,17 +246,17 @@ for i in range(len(numbers)):
         placeholderState.style.display = 'flex';
         resultsOutput.style.display = 'none';
         resultsOutput.innerHTML = '';
-        resultsBadge.textContent = 'Awaiting Code';
-        resultsBadge.style.color = 'var(--text-muted)';
+        setResultsBadge('Ready', 'neutral');
+        setMobileBadge('');
         switchMobileTab('editor');
         codeInput.focus();
     });
 
     /**
-     * Mobile Tab Switcher (Editor vs Results on smartphones)
+     * Mobile Tab Switcher (Editor vs Analysis Report on narrow viewports)
      */
     function switchMobileTab(target) {
-        if (window.innerWidth > 768) {
+        if (window.innerWidth > MOBILE_BREAKPOINT) {
             if (editorPanel) editorPanel.style.display = 'flex';
             if (resultsPanel) resultsPanel.style.display = 'flex';
             return;
@@ -148,26 +284,25 @@ for i in range(len(numbers)):
     }
 
     window.addEventListener('resize', () => {
-        if (window.innerWidth > 768) {
+        if (window.innerWidth > MOBILE_BREAKPOINT) {
             if (editorPanel) editorPanel.style.display = 'flex';
             if (resultsPanel) resultsPanel.style.display = 'flex';
+        } else if (tabBtnResults && tabBtnResults.classList.contains('active')) {
+            switchMobileTab('results');
         } else {
-            if (tabBtnResults && tabBtnResults.classList.contains('active')) {
-                switchMobileTab('results');
-            } else {
-                switchMobileTab('editor');
-            }
+            switchMobileTab('editor');
         }
     });
 
     /**
-     * File Upload & Drag-and-Drop Handler (.py files) (SRS Section 8.1)
+     * File Upload & Drag-and-Drop Handler (.py files)
      */
     function loadUserFile(file) {
         if (!file) return;
         const reader = new FileReader();
         reader.onload = (event) => {
             codeInput.value = event.target.result;
+            highlightedLine = null;
             if (fileNameEl) {
                 fileNameEl.textContent = file.name;
             }
@@ -186,12 +321,11 @@ for i in range(len(numbers)):
             const file = e.target.files[0];
             if (file) {
                 loadUserFile(file);
-                fileUploadInput.value = ''; // reset for repeated uploads
+                fileUploadInput.value = '';
             }
         });
     }
 
-    // Drag-and-drop support over code editor
     if (editorWrapper) {
         ['dragenter', 'dragover'].forEach((name) => {
             editorWrapper.addEventListener(name, (e) => {
@@ -233,6 +367,13 @@ for i in range(len(numbers)):
     }
 
     /**
+     * Safely escape HTML and format inline `backtick` code spans
+     */
+    function formatInlineCode(text) {
+        return escapeHtml(text).replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>');
+    }
+
+    /**
      * Set button loading states
      */
     function setAnalyzeLoading(isLoading) {
@@ -241,11 +382,10 @@ for i in range(len(numbers)):
             btnAnalyze.disabled = true;
             if (btnRun) btnRun.disabled = true;
             btnAnalyze.innerHTML = `
-                <span class="loading-spinner"></span>
+                <span class="loading-spinner" aria-hidden="true"></span>
                 <span>Analyzing...</span>
             `;
-            resultsBadge.textContent = 'Analyzing...';
-            resultsBadge.style.color = 'var(--text-accent)';
+            setResultsBadge('Analyzing...', 'neutral');
         } else {
             btnAnalyze.disabled = false;
             if (btnRun) btnRun.disabled = false;
@@ -253,76 +393,52 @@ for i in range(len(numbers)):
         }
     }
 
-    function setRunLoading(isLoading) {
-        if (!btnRun) return;
-        if (isLoading) {
-            btnRun.disabled = true;
-            if (btnAnalyze) btnAnalyze.disabled = true;
-            btnRun.innerHTML = `
-                <span class="loading-spinner"></span>
-                <span>Running...</span>
-            `;
-            resultsBadge.textContent = 'Executing...';
-            resultsBadge.style.color = 'var(--text-accent)';
-        } else {
-            btnRun.disabled = false;
-            if (btnAnalyze) btnAnalyze.disabled = false;
-            btnRun.innerHTML = defaultRunBtnHtml;
-        }
-    }
-
     /**
-     * Display a clean alert/notification card for unsupported languages
+     * Display alert section for unsupported languages
      */
     function showUnsupportedLanguage(lang) {
         placeholderState.style.display = 'none';
-        resultsOutput.style.display = 'block';
-        resultsBadge.textContent = 'Unsupported Language';
-        resultsBadge.style.color = 'var(--warning-amber)';
+        resultsOutput.style.display = 'flex';
+        setResultsBadge('Unsupported language', 'warn');
+        setMobileBadge('!');
 
         resultsOutput.innerHTML = `
-            <div class="result-card result-card-warning">
-                <div class="result-card-header">
-                    <span class="result-card-icon">⚠️</span>
-                    <div>
-                        <h3 class="result-card-title">Language Not Supported Yet</h3>
-                        <p class="result-card-subtitle">Currently supporting <strong>Python (.py)</strong> analysis and execution.</p>
-                    </div>
+            <div class="report-section report-verdict-warn">
+                <div class="section-row-between">
+                    <h3 class="section-title">Language not supported yet</h3>
+                    <span class="badge-pill badge-pill-warning">Python only</span>
                 </div>
-                <div class="result-card-body">
-                    <p>You selected <strong>${escapeHtml(lang.toUpperCase())}</strong>. Please switch back to <strong>Python (.py)</strong> to analyze or run your code.</p>
-                </div>
+                <p class="section-subtitle">
+                    You selected <strong>${escapeHtml(lang.toUpperCase())}</strong>. Version 1 analyzes Python (.py) source code. Switch Language back to Python to continue.
+                </p>
             </div>
         `;
     }
 
     /**
-     * Display a clean notification when code is empty
+     * Display helpful prompt when code input is empty
      */
     function showEmptyInputMessage() {
         placeholderState.style.display = 'none';
-        resultsOutput.style.display = 'block';
-        resultsBadge.textContent = 'Empty Code';
-        resultsBadge.style.color = 'var(--warning-amber)';
+        resultsOutput.style.display = 'flex';
+        setResultsBadge('Empty input', 'warn');
+        setMobileBadge('!');
 
         resultsOutput.innerHTML = `
-            <div class="result-card result-card-warning">
-                <div class="result-card-header">
-                    <span class="result-card-icon">✏️</span>
-                    <div>
-                        <h3 class="result-card-title">No Code Entered</h3>
-                        <p class="result-card-subtitle">Please write or paste your Python code before analyzing or running.</p>
-                    </div>
+            <div class="report-section report-verdict-warn">
+                <div class="section-row-between">
+                    <h3 class="section-title">No source code entered</h3>
+                    <span class="badge-pill badge-pill-warning">Action needed</span>
                 </div>
-                <div class="result-card-body">
-                    <p>The code editor is currently empty. Write your own code or click <strong>Load Sample Code</strong> to try a sample snippet.</p>
-                </div>
+                <p class="section-subtitle">
+                    Paste Python code into the editor on the left, drop a <code>.py</code> file, or choose <strong>Load Sample</strong> to run a test snippet.
+                </p>
             </div>
         `;
     }
 
     /**
-     * Generate HTML snippet for the Program Output Section
+     * Generate HTML snippet for Program Output Section (when available)
      */
     function buildExecutionOutputHtml(exec) {
         if (!exec) return '';
@@ -332,13 +448,13 @@ for i in range(len(numbers)):
         const isRuntimeError = exec.status === 'runtime_error';
 
         let badgeClass = 'badge-pill-success';
-        let badgeText = `Exit: 0 (${exec.execution_time_ms} ms)`;
+        let badgeText = `Exit 0 (${exec.execution_time_ms} ms)`;
         if (isRuntimeError) {
             badgeClass = 'badge-pill-danger';
-            badgeText = `Exit Code: ${exec.exit_code} (Error)`;
+            badgeText = `Exit ${exec.exit_code} (Error)`;
         } else if (isTimeout) {
             badgeClass = 'badge-pill-warning';
-            badgeText = 'Timed Out (>3s)';
+            badgeText = 'Timed out (>3s)';
         }
 
         let outputContent = '';
@@ -347,7 +463,7 @@ for i in range(len(numbers)):
             if (exec.stdout && exec.stdout.trim()) {
                 outputContent = escapeHtml(exec.stdout);
             } else {
-                outputContent = '(Program executed successfully with no print output)';
+                outputContent = '(Program finished with no printed output)';
                 preClass += ' is-empty';
             }
         } else if (isRuntimeError) {
@@ -360,30 +476,19 @@ for i in range(len(numbers)):
         }
 
         return `
-            <div class="result-card result-card-console">
-                <div class="result-card-header">
-                    <span class="result-card-icon">💻</span>
-                    <div style="flex: 1;">
-                        <div class="result-title-row">
-                            <h3 class="result-card-title">Program Output (stdout)</h3>
-                            <div class="issue-badges-row">
-                                <span class="badge-pill ${badgeClass}">${badgeText}</span>
-                                <span class="location-badge">Isolated Python Sandbox</span>
-                            </div>
-                        </div>
-                        <p class="result-card-subtitle">Live output generated by executing your code safely in an isolated process.</p>
+            <div class="report-section">
+                <div class="section-row-between">
+                    <h3 class="section-title">Program output (stdout)</h3>
+                    <div class="issue-badges-row">
+                        <span class="badge-pill ${badgeClass}">${badgeText}</span>
+                        <span class="location-badge">Isolated sandbox</span>
                     </div>
                 </div>
-                <div class="result-card-body">
-                    <div class="terminal-console-box">
-                        <div class="terminal-console-header">
-                            <span class="terminal-dot red"></span>
-                            <span class="terminal-dot yellow"></span>
-                            <span class="terminal-dot green"></span>
-                            <span class="terminal-title">python solution.py &mdash; output</span>
-                        </div>
-                        <pre class="${preClass}"><code>${outputContent}</code></pre>
+                <div class="terminal-console-box">
+                    <div class="terminal-console-header">
+                        <span class="terminal-title">python solution.py: output</span>
                     </div>
+                    <pre class="${preClass}"><code>${outputContent}</code></pre>
                 </div>
             </div>
         `;
@@ -401,18 +506,25 @@ for i in range(len(numbers)):
         if (btnExportReport) btnExportReport.style.display = 'inline-flex';
 
         const linesCount = rawCode.split('\n').length;
-        const charCount = rawCode.length;
         const isStudentMode = modeSelect.value === 'student';
+        issueLines = new Set();
 
         // Case 1: Syntax Error
         if (data.syntax && !data.syntax.is_valid) {
-            resultsBadge.textContent = 'Syntax Error';
-            resultsBadge.style.color = 'var(--danger-rose)';
+            setResultsBadge('Syntax error', 'error');
+            setMobileBadge('1');
 
             const err = data.syntax;
-            const lineText = err.line ? `Line ${err.line}` : 'Unknown line';
-            const colText = err.column ? `, Column ${err.column}` : '';
+            const lineNum = err.line ? parseInt(err.line, 10) : null;
+            const lineText = lineNum ? `Line ${lineNum}` : 'Unknown line';
+            const colText = err.column ? `, Col ${err.column}` : '';
             const errorClass = err.error_type || 'SyntaxError';
+
+            if (lineNum) {
+                highlightedLine = lineNum;
+                issueLines.add(lineNum);
+                updateGutter(linesCount);
+            }
 
             let snippetHtml = '';
             if (err.details) {
@@ -422,215 +534,209 @@ for i in range(len(numbers)):
                 }
                 snippetHtml = `
                     <div class="code-error-box">
-                        <div class="code-error-header">Offending Code:</div>
+                        <div class="code-error-header">Offending line</div>
                         <pre class="code-error-pre"><code>${escapeHtml(err.details)}${pointer ? `<span class="code-error-pointer">${pointer}</span>` : ''}</code></pre>
                     </div>
                 `;
             }
 
+            const locationControl = lineNum
+                ? `<button type="button" class="line-jump-btn" data-line="${lineNum}" title="Jump to line ${lineNum} in editor">${lineText}${colText}</button>`
+                : `<span class="location-badge">${lineText}${colText}</span>`;
+
             resultsOutput.innerHTML = `
-                <div class="result-card result-card-error">
-                    <div class="result-card-header">
-                        <span class="result-card-icon">❌</span>
-                        <div>
-                            <div class="result-title-row">
-                                <h3 class="result-card-title">${escapeHtml(errorClass)} Detected</h3>
-                                <span class="location-badge">${lineText}${colText}</span>
-                            </div>
-                            <p class="result-card-subtitle">The Python parser encountered an issue while parsing this code.</p>
-                        </div>
+                <div class="report-section report-verdict-error">
+                    <div class="section-row-between">
+                        <h3 class="section-title">${escapeHtml(errorClass)} detected</h3>
+                        ${locationControl}
                     </div>
-                    <div class="result-card-body">
-                        <div class="error-message-box">
-                            <strong>Error Details:</strong> ${escapeHtml(err.message)}
-                        </div>
-                        ${snippetHtml}
-                        <div class="error-help-hint">
-                            <strong>How to fix:</strong> Check line ${err.line || 'specified'} for missing colons (<code>:</code>), unmatched quotes, or unclosed parentheses <code>()</code>.
-                        </div>
+                    <p class="section-subtitle">Python could not parse this code into an abstract syntax tree.</p>
+                </div>
+                <div class="report-section">
+                    <div class="error-message-box">
+                        <strong>Parser message:</strong> ${escapeHtml(err.message)}
                     </div>
+                    ${snippetHtml}
+                    <p class="error-help-hint">
+                        <strong>Next step:</strong> Inspect line ${err.line || 'indicated'} for missing colons (<code>:</code>), mismatched indentation, unclosed quotes, or missing parentheses <code>()</code>.
+                    </p>
                 </div>
             `;
+            attachLineJumpListeners();
             return;
         }
 
-        // Case 2: Syntax is Valid -> Render Full Report
-        const totalIssues = (data.issues && data.issues.length) || 0;
-        const warningsCount = data.summary ? data.summary.warnings_count : 0;
+        // Case 2: Syntax is Valid -> Render Structured Report
+        const issuesList = Array.isArray(data.issues) ? data.issues : [];
+        issuesList.forEach((item) => {
+            const ln = item && item.line ? parseInt(item.line, 10) : null;
+            if (ln) issueLines.add(ln);
+        });
+        highlightedLine = null;
+        updateGutter(linesCount);
+
+        const totalIssues = issuesList.length;
+        const warningsCount = issuesList.filter((i) => i.severity === 'warning' || i.severity === 'security').length;
+        const suggestionsCount = issuesList.filter((i) => i.severity === 'suggestion').length;
 
         if (totalIssues === 0) {
-            resultsBadge.textContent = 'Clean Code';
-            resultsBadge.style.color = 'var(--success-green)';
+            setResultsBadge('Clean code', 'ok');
+            setMobileBadge('0');
+        } else if (warningsCount > 0 && suggestionsCount > 0) {
+            setResultsBadge(`${warningsCount} warning${warningsCount > 1 ? 's' : ''}, ${suggestionsCount} suggestion${suggestionsCount > 1 ? 's' : ''}`, 'warn');
+            setMobileBadge(String(totalIssues));
         } else if (warningsCount > 0) {
-            resultsBadge.textContent = `${warningsCount} Warning${warningsCount > 1 ? 's' : ''}`;
-            resultsBadge.style.color = 'var(--warning-amber)';
+            setResultsBadge(`${warningsCount} warning${warningsCount > 1 ? 's' : ''}`, 'warn');
+            setMobileBadge(String(totalIssues));
         } else {
-            resultsBadge.textContent = `${totalIssues} Suggestion${totalIssues > 1 ? 's' : ''}`;
-            resultsBadge.style.color = 'var(--text-accent)';
+            setResultsBadge(`${totalIssues} suggestion${totalIssues > 1 ? 's' : ''}`, 'neutral');
+            setMobileBadge(String(totalIssues));
         }
 
         let html = '';
 
-        // Section A: Syntax Banner
+        // Section A: Compact Verdict Strip
+        const verdictClass = totalIssues === 0 ? 'report-verdict-ok' : 'report-verdict-warn';
+        const verdictSummary = totalIssues === 0
+            ? 'Syntax is valid and no static anti-patterns were found.'
+            : `Syntax is valid. Found ${totalIssues} item${totalIssues > 1 ? 's' : ''} to review.`;
+
         html += `
-            <div class="result-card result-card-success">
-                <div class="result-card-header">
-                    <span class="result-card-icon">✅</span>
-                    <div>
-                        <div class="result-title-row">
-                            <h3 class="result-card-title">Python Syntax Valid</h3>
-                            <span class="badge-pill badge-pill-success">AST Verified</span>
-                        </div>
-                        <p class="result-card-subtitle">${escapeHtml(data.syntax.message)}</p>
-                    </div>
+            <div class="report-section ${verdictClass}">
+                <div class="section-row-between">
+                    <h3 class="section-title">Python syntax verified</h3>
+                    <span class="verdict-status-text is-ok">AST valid</span>
                 </div>
-                <div class="result-meta-grid">
-                    <div class="meta-item">
-                        <span class="meta-label">Lines Analyzed:</span>
-                        <span class="meta-val">${linesCount}</span>
-                    </div>
-                    <div class="meta-item">
-                        <span class="meta-label">Characters:</span>
-                        <span class="meta-val">${charCount}</span>
-                    </div>
-                    <div class="meta-item">
-                        <span class="meta-label">Selected Mode:</span>
-                        <span class="meta-val">${isStudentMode ? 'Student (Hints)' : 'Developer (Technical)'}</span>
-                    </div>
-                    <div class="meta-item">
-                        <span class="meta-label">Static Issues:</span>
-                        <span class="meta-val" style="color: ${totalIssues > 0 ? 'var(--warning-amber)' : 'var(--success-green)'}">${totalIssues}</span>
-                    </div>
+                <p class="section-subtitle">${verdictSummary}</p>
+                <div class="metric-strip">
+                    <span class="metric-pair"><span class="metric-label">Lines:</span> <span class="metric-value">${linesCount}</span></span>
+                    <span class="metric-pair"><span class="metric-label">Mode:</span> <span class="metric-value">${isStudentMode ? 'Student' : 'Developer'}</span></span>
+                    <span class="metric-pair"><span class="metric-label">Findings:</span> <span class="metric-value">${totalIssues}</span></span>
                 </div>
             </div>
         `;
 
-        // Section B: Program Execution Output Section (When code runs successfully)
+        // Section B: Program Execution Output (if present)
         if (data.execution) {
             html += buildExecutionOutputHtml(data.execution);
         }
 
-        // Section C: Algorithmic Complexity Card
+        // Section C: Algorithmic Complexity
         if (data.complexity) {
             const comp = data.complexity;
             const isHighComplexity = comp.max_loop_depth >= 2 || comp.has_recursion;
-            const complexityBadgeColor = isHighComplexity ? 'badge-pill-warning' : 'badge-pill-success';
 
             html += `
-                <div class="result-card ${isHighComplexity ? 'result-card-warning' : ''}">
-                    <div class="result-card-header">
-                        <span class="result-card-icon">⏱️</span>
-                        <div>
-                            <div class="result-title-row">
-                                <h3 class="result-card-title">Complexity Estimation</h3>
-                                <span class="badge-pill ${complexityBadgeColor}">Time: ${escapeHtml(comp.estimated_time)}</span>
-                            </div>
-                            <p class="result-card-subtitle">${escapeHtml(comp.summary)}</p>
-                        </div>
+                <div class="report-section">
+                    <div class="section-row-between">
+                        <h3 class="section-title">Complexity estimation</h3>
+                        <span class="verdict-status-text ${isHighComplexity ? 'is-warn' : 'is-ok'}">Time: ${escapeHtml(comp.estimated_time)}</span>
                     </div>
-                    <div class="result-card-body">
-                        <div class="result-meta-grid">
-                            <div class="meta-item">
-                                <span class="meta-label">Max Nesting Depth:</span>
-                                <span class="meta-val">${comp.max_loop_depth}</span>
-                            </div>
-                            <div class="meta-item">
-                                <span class="meta-label">Total Loop Statements:</span>
-                                <span class="meta-val">${comp.total_loops}</span>
-                            </div>
-                            <div class="meta-item">
-                                <span class="meta-label">Recursion Detected:</span>
-                                <span class="meta-val">${comp.has_recursion ? 'Yes' : 'None'}</span>
-                            </div>
-                        </div>
-
-                        ${isStudentMode ? `
-                            <div class="student-hint-callout">
-                                <div class="hint-header">💡 Student Learning Hint:</div>
-                                <p>${escapeHtml(comp.student_hint)}</p>
-                            </div>
-                        ` : `
-                            <div class="dev-note-callout">
-                                <div class="hint-header">🛠️ Developer Architecture Note:</div>
-                                <p>${escapeHtml(comp.developer_note)}</p>
-                            </div>
-                        `}
+                    <p class="section-subtitle">${escapeHtml(comp.summary)}</p>
+                    <div class="metric-strip">
+                        <span class="metric-pair"><span class="metric-label">Max loop depth:</span> <span class="metric-value">${comp.max_loop_depth}</span></span>
+                        <span class="metric-pair"><span class="metric-label">Total loops:</span> <span class="metric-value">${comp.total_loops}</span></span>
+                        <span class="metric-pair"><span class="metric-label">Recursion:</span> <span class="metric-value">${comp.has_recursion ? 'Yes' : 'None'}</span></span>
                     </div>
+                    ${isStudentMode ? `
+                        <div class="guidance-note">
+                            <span class="guidance-note-title">Learning note</span>
+                            ${escapeHtml(comp.student_hint)}
+                        </div>
+                    ` : `
+                        <div class="guidance-note">
+                            <span class="guidance-note-title">Technical note</span>
+                            ${escapeHtml(comp.developer_note)}
+                        </div>
+                    `}
                 </div>
             `;
         }
 
-        // Section D: Static Quality Issues & Interactive AI Action Cards
+        // Section D: Static Quality Issues & Interactive Explanations
         if (data.issues && data.issues.length > 0) {
             html += `
-                <div class="issues-container">
-                    <div class="section-divider-title">
-                        <span>Static Quality &amp; Bug Warnings (${data.issues.length})</span>
-                    </div>
+                <div class="issues-heading-bar">
+                    Static quality and pattern findings (${data.issues.length})
+                </div>
             `;
 
             data.issues.forEach((issue, index) => {
                 let badgeClass = 'badge-pill-warning';
-                let icon = '⚠️';
+                let severityLabel = 'Warning';
                 if (issue.severity === 'security') {
                     badgeClass = 'badge-pill-danger';
-                    icon = '🛡️';
+                    severityLabel = 'Security';
                 } else if (issue.severity === 'suggestion') {
                     badgeClass = 'badge-pill-info';
-                    icon = '💡';
+                    severityLabel = 'Suggestion';
                 }
 
-                const lineTag = issue.line ? `Line ${issue.line}` : '';
+                const lineNum = issue.line ? parseInt(issue.line, 10) : null;
+                const lineControl = lineNum
+                    ? `<button type="button" class="line-jump-btn" data-line="${lineNum}" title="Jump to line ${lineNum} in editor">Line ${lineNum}</button>`
+                    : '';
 
                 html += `
-                    <div class="result-card issue-card ${issue.severity === 'security' ? 'result-card-error' : (issue.severity === 'warning' ? 'result-card-warning' : '')}" id="issue-card-${index}">
-                        <div class="result-card-header">
-                            <span class="result-card-icon">${icon}</span>
-                            <div style="flex: 1;">
-                                <div class="result-title-row">
-                                    <h3 class="result-card-title">${escapeHtml(issue.title)}</h3>
-                                    <div class="issue-badges-row">
-                                        <span class="badge-pill ${badgeClass}">${escapeHtml(issue.severity.toUpperCase())}</span>
-                                        ${lineTag ? `<span class="location-badge">${lineTag}</span>` : ''}
-                                    </div>
-                                </div>
-                                <p class="result-card-subtitle" style="margin-top: 0.35rem; color: var(--text-primary); font-size: 0.88rem;">${escapeHtml(issue.message)}</p>
+                    <article class="issue-item" id="issue-card-${index}">
+                        <div class="section-row-between">
+                            <h3 class="section-title">${formatInlineCode(issue.title)}</h3>
+                            <div class="issue-badges-row">
+                                <span class="badge-pill ${badgeClass}">${severityLabel}</span>
+                                ${lineControl}
                             </div>
                         </div>
-                        <div class="result-card-body">
-                            <div class="issue-actions-toolbar">
-                                <button type="button" class="btn-action-small btn-why" data-index="${index}">
-                                    <span>🧠</span>
-                                    <span>Why? (Explain Concept)</span>
-                                </button>
-                                <button type="button" class="btn-action-small btn-suggest" data-index="${index}">
-                                    <span>✨</span>
-                                    <span>Show AI Fix</span>
-                                </button>
-                            </div>
-
-                            <div class="ai-interactive-panel" id="ai-panel-${index}" style="display: none;"></div>
+                        <p class="issue-message">${formatInlineCode(issue.message)}</p>
+                        <div class="issue-actions-toolbar">
+                            <button type="button" class="btn-action-small btn-why" data-index="${index}" aria-expanded="false" aria-controls="ai-panel-${index}">
+                                <span>Explain concept</span>
+                            </button>
+                            <button type="button" class="btn-action-small btn-suggest" data-index="${index}" aria-expanded="false" aria-controls="ai-panel-${index}">
+                                <span>View suggested fix</span>
+                            </button>
                         </div>
-                    </div>
+                        <div class="ai-interactive-panel" id="ai-panel-${index}" style="display: none;"></div>
+                    </article>
                 `;
             });
-
-            html += `</div>`;
         } else {
             html += `
                 <div class="clean-code-banner">
-                    <span>✨</span>
-                    <span>No static anti-patterns, dangerous calls, or code smells detected! Code is clean.</span>
+                    No static anti-patterns, unsafe calls, or style issues detected.
                 </div>
             `;
         }
 
         resultsOutput.innerHTML = html;
+        attachLineJumpListeners();
         attachInteractiveListeners();
     }
 
     /**
-     * Attach click handlers for AI Explanation and Suggestion buttons
+     * Attach click listeners to Line N buttons so users can jump straight to offending lines
+     */
+    function attachLineJumpListeners() {
+        document.querySelectorAll('.line-jump-btn[data-line]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                jumpToLine(btn.getAttribute('data-line'));
+            });
+        });
+    }
+
+    /**
+     * Reset open button visual/ARIA state on an issue item
+     */
+    function resetIssueButtons(index) {
+        const card = document.getElementById(`issue-card-${index}`);
+        if (!card) return;
+        card.querySelectorAll('.btn-action-small').forEach((button) => {
+            button.classList.remove('is-open');
+            button.setAttribute('aria-expanded', 'false');
+        });
+    }
+
+    /**
+     * Attach click handlers for Explain Concept and View Suggested Fix buttons
      */
     function attachInteractiveListeners() {
         document.querySelectorAll('.btn-why').forEach((btn) => {
@@ -639,18 +745,23 @@ for i in range(len(numbers)):
                 const issue = currentAnalysisData.issues[index];
                 const panel = document.getElementById(`ai-panel-${index}`);
 
-                if (panel.style.display === 'block' && panel.getAttribute('data-active') === 'why') {
+                if (panel.style.display === 'flex' && panel.getAttribute('data-active') === 'why') {
                     panel.style.display = 'none';
                     panel.removeAttribute('data-active');
+                    resetIssueButtons(index);
                     return;
                 }
 
-                panel.style.display = 'block';
+                resetIssueButtons(index);
+                btn.classList.add('is-open');
+                btn.setAttribute('aria-expanded', 'true');
+
+                panel.style.display = 'flex';
                 panel.setAttribute('data-active', 'why');
                 panel.innerHTML = `
                     <div class="ai-loading-box">
-                        <span class="loading-spinner"></span>
-                        <span>Preparing concept explanation &amp; hints...</span>
+                        <span class="loading-spinner" aria-hidden="true"></span>
+                        <span>Loading concept explanation and hints...</span>
                     </div>
                 `;
 
@@ -668,9 +779,8 @@ for i in range(len(numbers)):
                     if (!response.ok) throw new Error('Failed to generate explanation');
                     const data = await response.json();
                     renderExplanation(panel, data.result);
-
                 } catch (err) {
-                    panel.innerHTML = `<div class="error-message-box">⚠️ Could not load explanation: ${escapeHtml(err.message)}</div>`;
+                    panel.innerHTML = `<div class="error-message-box">Could not load explanation: ${escapeHtml(err.message)}</div>`;
                 }
             });
         });
@@ -681,18 +791,23 @@ for i in range(len(numbers)):
                 const issue = currentAnalysisData.issues[index];
                 const panel = document.getElementById(`ai-panel-${index}`);
 
-                if (panel.style.display === 'block' && panel.getAttribute('data-active') === 'suggest') {
+                if (panel.style.display === 'flex' && panel.getAttribute('data-active') === 'suggest') {
                     panel.style.display = 'none';
                     panel.removeAttribute('data-active');
+                    resetIssueButtons(index);
                     return;
                 }
 
-                panel.style.display = 'block';
+                resetIssueButtons(index);
+                btn.classList.add('is-open');
+                btn.setAttribute('aria-expanded', 'true');
+
+                panel.style.display = 'flex';
                 panel.setAttribute('data-active', 'suggest');
                 panel.innerHTML = `
                     <div class="ai-loading-box">
-                        <span class="loading-spinner"></span>
-                        <span>Generating optimized solution...</span>
+                        <span class="loading-spinner" aria-hidden="true"></span>
+                        <span>Preparing suggested improvement...</span>
                     </div>
                 `;
 
@@ -709,120 +824,162 @@ for i in range(len(numbers)):
                     if (!response.ok) throw new Error('Failed to generate improvement');
                     const data = await response.json();
                     renderSuggestion(panel, data.result);
-
                 } catch (err) {
-                    panel.innerHTML = `<div class="error-message-box">⚠️ Could not load suggestion: ${escapeHtml(err.message)}</div>`;
+                    panel.innerHTML = `<div class="error-message-box">Could not load suggestion: ${escapeHtml(err.message)}</div>`;
                 }
             });
         });
     }
 
     /**
-     * Renders educational concept explanation with progressive student hints
+     * Renders educational concept explanation with step-by-step hint disclosure in Student Mode
      */
     function renderExplanation(panel, result) {
+        const isStudentMode = modeSelect.value === 'student';
+        const hints = Array.isArray(result.hints) ? result.hints : [];
         let hintsHtml = '';
-        if (result.hints && result.hints.length > 0) {
+
+        if (hints.length > 0) {
+            const total = hints.length;
+            const initialVisible = isStudentMode ? 1 : total;
+
             hintsHtml = `
-                <div class="hints-accordion">
-                    <div class="hints-accordion-header">
-                        <strong>💡 Progressive Learning Hints (Reveal step-by-step):</strong>
+                <div class="hints-section">
+                    <div class="hints-header-row">
+                        <span class="hints-title">${isStudentMode ? 'Step-by-step hints' : 'Refactoring recommendations'}</span>
                     </div>
                     <div class="hints-list">
-                        ${result.hints.map((hint, i) => `
-                            <div class="hint-step" id="hint-step-${i}">
-                                <div class="hint-step-number">Hint ${i + 1}</div>
-                                <div class="hint-step-content">${escapeHtml(hint)}</div>
+                        ${hints.map((hint, i) => `
+                            <div class="hint-step" id="hint-step-${i}" ${i >= initialVisible ? 'hidden' : ''}>
+                                <div class="hint-step-number">${isStudentMode ? `Hint ${i + 1} of ${total}` : `Step ${i + 1}`}</div>
+                                <div class="hint-step-content">${formatInlineCode(hint)}</div>
                             </div>
                         `).join('')}
                     </div>
+                    ${isStudentMode && total > 1 ? `
+                        <button type="button" class="btn-reveal-hint" data-revealed="1" data-total="${total}">
+                            Show next hint (2 of ${total})
+                        </button>
+                    ` : ''}
                 </div>
             `;
         }
 
+        const sourceLabel = result.source === 'live_ai' ? 'Source: Live AI' : 'Source: Offline knowledge engine';
+
         panel.innerHTML = `
-            <div class="ai-explanation-container">
-                <div class="ai-badge-header">
-                    <span class="badge-pill badge-pill-info">Concept: ${escapeHtml(result.concept)}</span>
-                    <span style="font-size: 0.72rem; color: var(--text-muted);">${result.source === 'live_ai' ? '🤖 Live AI' : '📚 Learning Knowledge Engine'}</span>
+            <div class="ai-drawer-header">
+                <div class="ai-drawer-meta">
+                    <span>Concept</span>
+                    <span>${sourceLabel}</span>
                 </div>
-                <p class="ai-explanation-text">${escapeHtml(result.explanation)}</p>
-                ${hintsHtml}
+                <h4 class="ai-drawer-title">${escapeHtml(result.concept)}</h4>
             </div>
+            <p class="ai-explanation-text">${formatInlineCode(result.explanation)}</p>
+            ${hintsHtml}
         `;
+
+        const revealBtn = panel.querySelector('.btn-reveal-hint');
+        if (revealBtn) {
+            revealBtn.addEventListener('click', () => {
+                const current = parseInt(revealBtn.getAttribute('data-revealed'), 10);
+                const total = parseInt(revealBtn.getAttribute('data-total'), 10);
+                const steps = panel.querySelectorAll('.hint-step');
+                if (current < steps.length) {
+                    steps[current].removeAttribute('hidden');
+                }
+                const nextCount = current + 1;
+                if (nextCount >= total) {
+                    revealBtn.remove();
+                } else {
+                    revealBtn.setAttribute('data-revealed', String(nextCount));
+                    revealBtn.textContent = `Show next hint (${nextCount + 1} of ${total})`;
+                }
+            });
+        }
     }
 
     /**
-     * Renders improved code replacement with 1-click 'Apply to Editor'
+     * Renders improved code replacement with Copy and 1-click Apply to Editor
      */
     function renderSuggestion(panel, result) {
+        const comparisonText = result.complexity_comparison ? escapeHtml(result.complexity_comparison) : 'Optimized solution';
+        const sourceLabel = result.source === 'live_ai' ? 'Source: Live AI' : 'Source: Offline knowledge engine';
+
         panel.innerHTML = `
-            <div class="ai-suggestion-container">
-                <div class="ai-badge-header">
-                    <span class="badge-pill badge-pill-success">✨ Suggested Improvement</span>
-                    <span class="badge-pill badge-pill-warning">${escapeHtml(result.complexity_comparison || 'Optimized')}</span>
+            <div class="ai-drawer-header">
+                <div class="ai-drawer-meta">
+                    <span>Suggested improvement</span>
+                    <span>${sourceLabel}</span>
                 </div>
-                <p style="font-size: 0.85rem; color: var(--text-secondary); margin: 0.4rem 0;">${escapeHtml(result.explanation)}</p>
-                
-                <div class="code-preview-block">
-                    <div class="code-preview-header">
-                        <span>Python Code</span>
-                        <div class="code-preview-actions">
-                            <button type="button" class="btn-copy" id="btn-copy-fix">Copy</button>
-                            <button type="button" class="btn-apply" id="btn-apply-fix">Apply to Editor</button>
-                        </div>
+                <h4 class="ai-drawer-title">${comparisonText}</h4>
+            </div>
+            <p class="ai-explanation-text">${formatInlineCode(result.explanation)}</p>
+            <div class="code-preview-block">
+                <div class="code-preview-header">
+                    <span>Python</span>
+                    <div class="code-preview-actions">
+                        <button type="button" class="btn-copy" id="btn-copy-fix">Copy</button>
+                        <button type="button" class="btn-apply" id="btn-apply-fix">Apply to Editor</button>
                     </div>
-                    <pre class="code-preview-pre"><code>${escapeHtml(result.improved_code)}</code></pre>
                 </div>
+                <pre class="code-preview-pre"><code>${escapeHtml(result.improved_code)}</code></pre>
             </div>
         `;
 
-        panel.querySelector('#btn-copy-fix').addEventListener('click', (e) => {
-            navigator.clipboard.writeText(result.improved_code);
-            e.target.textContent = 'Copied!';
-            setTimeout(() => { e.target.textContent = 'Copy'; }, 2000);
-        });
+        const copyBtn = panel.querySelector('.btn-copy');
+        if (copyBtn) {
+            copyBtn.addEventListener('click', async () => {
+                try {
+                    await navigator.clipboard.writeText(result.improved_code);
+                    copyBtn.textContent = 'Copied';
+                    setTimeout(() => { copyBtn.textContent = 'Copy'; }, 2000);
+                } catch (_) {
+                    copyBtn.textContent = 'Copy failed';
+                    setTimeout(() => { copyBtn.textContent = 'Copy'; }, 2000);
+                }
+            });
+        }
 
-        panel.querySelector('#btn-apply-fix').addEventListener('click', () => {
-            codeInput.value = result.improved_code;
-            updateCounters();
-            btnAnalyze.click();
-        });
+        const applyBtn = panel.querySelector('.btn-apply');
+        if (applyBtn) {
+            applyBtn.addEventListener('click', () => {
+                codeInput.value = result.improved_code;
+                highlightedLine = null;
+                updateCounters();
+                btnAnalyze.click();
+            });
+        }
     }
 
     /**
-     * Display clear error card when backend server is unreachable
+     * Display actionable recovery panel when backend server is unreachable
      */
     function displayConnectionError(error) {
         placeholderState.style.display = 'none';
-        resultsOutput.style.display = 'block';
-        resultsBadge.textContent = 'Backend Offline';
-        resultsBadge.style.color = 'var(--danger-rose)';
+        resultsOutput.style.display = 'flex';
+        setResultsBadge('Backend offline', 'error');
+        setMobileBadge('!');
 
         resultsOutput.innerHTML = `
-            <div class="result-card result-card-error">
-                <div class="result-card-header">
-                    <span class="result-card-icon">🔌</span>
-                    <div>
-                        <h3 class="result-card-title">Backend Connection Failed</h3>
-                        <p class="result-card-subtitle">Unable to reach <code>${API_BASE_URL}</code></p>
-                    </div>
+            <div class="report-section report-verdict-error">
+                <div class="section-row-between">
+                    <h3 class="section-title">Backend connection failed</h3>
+                    <span class="badge-pill badge-pill-danger">Unreachable</span>
                 </div>
-                <div class="result-card-body">
-                    <p style="margin-bottom: 0.75rem;">
-                        The frontend attempted to send your code to the Python backend at <code>${API_BASE_URL}</code>, but the server did not respond.
-                    </p>
-                    <div style="background: rgba(0,0,0,0.3); border-radius: var(--radius-sm); padding: 0.75rem 1rem; font-family: var(--font-code); font-size: 0.82rem; color: #fca5a5; margin-bottom: 0.75rem;">
-                        ${escapeHtml(error.message || 'Failed to fetch. Network request refused.')}
-                    </div>
-                    <div style="font-size: 0.85rem; color: var(--text-secondary); line-height: 1.6;">
-                        <strong>How to start the backend:</strong>
-                        <ol style="margin-left: 1.25rem; margin-top: 0.25rem;">
-                            <li>Open a terminal in your project root.</li>
-                            <li>Run: <code>.\\.venv\\Scripts\\uvicorn backend.main:app --reload --port 8000</code></li>
-                            <li>Once the backend starts, click <strong>Analyze Code</strong> again.</li>
-                        </ol>
-                    </div>
+                <p class="section-subtitle">Unable to reach <code>${escapeHtml(API_BASE_URL)}</code>.</p>
+            </div>
+            <div class="report-section">
+                <div class="error-message-box">
+                    ${escapeHtml(error.message || 'Network request failed.')}
+                </div>
+                <div class="error-help-hint">
+                    <strong>How to recover locally:</strong>
+                    <ol class="connection-steps">
+                        <li>Open a terminal in the project root.</li>
+                        <li>Run <code>.\\.venv\\Scripts\\uvicorn backend.main:app --reload --port 8000</code>.</li>
+                        <li>Select <strong>Analyze Code</strong> again once the server responds.</li>
+                    </ol>
                 </div>
             </div>
         `;
@@ -830,8 +987,7 @@ for i in range(len(numbers)):
 
     /**
      * RUN CODE BUTTON HANDLER
-     * Code execution is disabled in this public portfolio demo.
-     * Shows a clear informative message and directs user to static analysis.
+     * Code execution is disabled in the public demo; explains why and offers static analysis.
      */
     if (btnRun) {
         btnRun.addEventListener('click', () => {
@@ -839,26 +995,21 @@ for i in range(len(numbers)):
 
             placeholderState.style.display = 'none';
             resultsOutput.style.display = 'flex';
-            resultsBadge.textContent = 'Execution Disabled';
-            resultsBadge.style.color = 'var(--warning-amber)';
+            setResultsBadge('Execution off', 'warn');
 
             resultsOutput.innerHTML = `
-                <div class="result-card result-card-warning">
-                    <div class="result-card-header">
-                        <span class="result-card-icon">⚠️</span>
-                        <div>
-                            <h3 class="result-card-title">Code Execution Disabled</h3>
-                            <p class="result-card-subtitle">Public Portfolio Demo Mode</p>
-                        </div>
+                <div class="report-section report-verdict-warn">
+                    <div class="section-row-between">
+                        <h3 class="section-title">Code execution is disabled</h3>
+                        <span class="badge-pill badge-pill-warning">Public demo</span>
                     </div>
-                    <div class="result-card-body">
-                        <p>Code execution is disabled in this public portfolio demo. Static analysis is available.</p>
-                        <div style="margin-top: 1rem;">
-                            <button type="button" class="btn-primary" id="btn-demo-analyze-prompt" style="display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1.1rem; font-size: 0.88rem; border: none; cursor: pointer; border-radius: var(--radius-sm);">
-                                <span>🔍</span>
-                                <span>Run Static Analysis</span>
-                            </button>
-                        </div>
+                    <p class="section-subtitle">
+                        To keep the hosted server safe, untrusted code is never executed directly. Static syntax, complexity, and quality checks remain available.
+                    </p>
+                    <div>
+                        <button type="button" class="btn-primary" id="btn-demo-analyze-prompt">
+                            <span>Run Static Analysis</span>
+                        </button>
                     </div>
                 </div>
             `;
@@ -874,7 +1025,6 @@ for i in range(len(numbers)):
 
     /**
      * ANALYZE CODE BUTTON HANDLER
-     * Analyzes syntax, quality, complexity and generates learning insights!
      */
     if (btnAnalyze) {
         btnAnalyze.addEventListener('click', async () => {
@@ -883,11 +1033,13 @@ for i in range(len(numbers)):
             const rawCode = codeInput.value;
 
             if (selectedLang !== 'python') {
+                switchMobileTab('results');
                 showUnsupportedLanguage(selectedLang);
                 return;
             }
 
             if (!rawCode.trim()) {
+                switchMobileTab('results');
                 showEmptyInputMessage();
                 codeInput.focus();
                 return;
@@ -900,9 +1052,9 @@ for i in range(len(numbers)):
             resultsOutput.style.display = 'flex';
             resultsOutput.innerHTML = `
                 <div class="loading-container">
-                    <div class="loading-spinner-large"></div>
-                    <p>Analyzing Python code AST &amp; quality...</p>
-                    <span style="font-size: 0.78rem; color: var(--text-muted);">Syntax check &bull; Complexity estimation &bull; Static patterns</span>
+                    <div class="loading-spinner-large" aria-hidden="true"></div>
+                    <p>Analyzing Python syntax and static patterns...</p>
+                    <span class="loading-subtext">Checking AST, loop nesting depth, and quality rules</span>
                 </div>
             `;
 
@@ -918,12 +1070,11 @@ for i in range(len(numbers)):
                 });
 
                 if (!response.ok) {
-                    throw new Error(`Server returned status HTTP ${response.status} (${response.statusText})`);
+                    throw new Error(`Server returned HTTP ${response.status} (${response.statusText})`);
                 }
 
                 const data = await response.json();
                 displayAnalysisResults(data, rawCode);
-
             } catch (error) {
                 console.error('Analysis request failed:', error);
                 displayConnectionError(error);
@@ -934,7 +1085,7 @@ for i in range(len(numbers)):
     }
 
     /**
-     * Re-run display when user switches Mode between Student and Developer
+     * Re-run analysis display when switching between Student and Developer modes
      */
     modeSelect.addEventListener('change', () => {
         if (resultsOutput.style.display === 'flex' && codeInput.value.trim()) {
@@ -943,36 +1094,48 @@ for i in range(len(numbers)):
     });
 
     /**
-     * Check if the local FastAPI backend is active and reachable
+     * Check whether the backend health endpoint responds
      */
     async function checkBackendConnection() {
+        const statusIcon = connectionIndicator ? connectionIndicator.querySelector('.status-icon') : null;
+        if (connectionIndicator) {
+            connectionIndicator.setAttribute('data-state', 'checking');
+        }
         try {
             const response = await fetch(`${API_BASE_URL}/health`);
             if (response.ok) {
                 const data = await response.json();
                 if (data.status === 'healthy') {
-                    backendStatusText.textContent = 'Backend Connected';
-                    const dot = document.querySelector('.status-dot');
-                    if (dot) {
-                        dot.style.backgroundColor = 'var(--success-green)';
-                        dot.style.boxShadow = '0 0 8px var(--success-green)';
+                    backendStatusText.textContent = 'Backend connected';
+                    if (connectionIndicator) {
+                        connectionIndicator.setAttribute('data-state', 'connected');
                     }
+                    if (statusIcon) {
+                        statusIcon.innerHTML = '<polyline points="20 6 9 17 4 12"></polyline>';
+                    }
+                    return;
                 }
-            } else {
-                backendStatusText.textContent = 'Backend Offline';
             }
-        } catch (error) {
-            backendStatusText.textContent = 'Backend Offline (Run uvicorn)';
-            const dot = document.querySelector('.status-dot');
-            if (dot) {
-                dot.style.backgroundColor = 'var(--danger-rose)';
-                dot.style.boxShadow = '0 0 8px var(--danger-rose)';
+            backendStatusText.textContent = 'Backend offline';
+            if (connectionIndicator) {
+                connectionIndicator.setAttribute('data-state', 'offline');
+            }
+            if (statusIcon) {
+                statusIcon.innerHTML = '<circle cx="12" cy="12" r="9"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line>';
+            }
+        } catch (_) {
+            backendStatusText.textContent = 'Backend offline';
+            if (connectionIndicator) {
+                connectionIndicator.setAttribute('data-state', 'offline');
+            }
+            if (statusIcon) {
+                statusIcon.innerHTML = '<circle cx="12" cy="12" r="9"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line>';
             }
         }
     }
 
     /**
-     * Generate structured Markdown Report of the Analysis (SRS Section 8.8)
+     * Generate structured Markdown report of the analysis
      */
     function generateMarkdownReport(data, rawCode) {
         const timestamp = new Date().toLocaleString();
@@ -992,10 +1155,10 @@ for i in range(len(numbers)):
         // 1. Syntax
         md += `## 1. Syntax Verification\n\n`;
         if (data.syntax && data.syntax.is_valid) {
-            md += `✅ **Status:** Valid Syntax\n`;
+            md += `**Status:** Valid Syntax\n\n`;
             md += `> ${data.syntax.message}\n\n`;
         } else if (data.syntax) {
-            md += `❌ **Status:** Syntax Error Detected\n`;
+            md += `**Status:** Syntax Error Detected\n\n`;
             md += `- **Error Type:** ${data.syntax.error_type || 'SyntaxError'}\n`;
             md += `- **Location:** Line ${data.syntax.line || '?'}, Column ${data.syntax.column || '?'}\n`;
             md += `- **Message:** ${data.syntax.message}\n`;
@@ -1035,7 +1198,7 @@ for i in range(len(numbers)):
         const issues = data.issues || [];
         md += `## 4. Static Quality Warnings & Recommendations (${issues.length})\n\n`;
         if (issues.length === 0) {
-            md += `✨ **No code smells or anti-patterns detected. Code is clean and idiomatic!**\n\n`;
+            md += `No code smells or anti-patterns detected. Code is clean and idiomatic.\n\n`;
         } else {
             issues.forEach((issue, i) => {
                 const lineInfo = issue.line ? ` (Line ${issue.line})` : '';
@@ -1055,7 +1218,7 @@ for i in range(len(numbers)):
         md += `## 5. Submitted Source Code\n\n`;
         md += `\`\`\`python\n${rawCode}\n\`\`\`\n\n`;
         md += `---\n`;
-        md += `*Report generated automatically by AI Code Analyzer & Learning Assistant.*\n`;
+        md += `*Report generated by AI Code Analyzer & Learning Assistant.*\n`;
 
         return md;
     }
@@ -1075,7 +1238,6 @@ for i in range(len(numbers)):
         URL.revokeObjectURL(url);
     }
 
-    // Export report button click listener
     if (btnExportReport) {
         btnExportReport.addEventListener('click', () => {
             if (!currentAnalysisData) return;
@@ -1084,7 +1246,7 @@ for i in range(len(numbers)):
         });
     }
 
-    // Initial counter update and backend connection check
+    // Initial state
     updateCounters();
     checkBackendConnection();
 });

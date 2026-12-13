@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "targets": [
+    "frontend"
+  ],
+  "items": [
+    {
+      "kind": "file",
+      "value": "frontend/config.js",
+      "file": "frontend/config.js",
+      "line": 1
+    },
+    {
+      "kind": "file",
+      "value": "frontend/index.html",
+      "file": "frontend/index.html",
+      "line": 1
+    },
+    {
+      "kind": "link",
+      "value": "manifest.json",
+      "line": 12,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "link",
+      "value": "https://fonts.googleapis.com",
+      "line": 15,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "link",
+      "value": "https://fonts.gstatic.com",
+      "line": 16,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "link",
+      "value": "https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap",
+      "line": 17,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "link",
+      "value": "style.css",
+      "line": 18,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "backend-status-text",
+      "line": 39,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "tab-btn-editor",
+      "line": 47,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "tab-btn-results",
+      "line": 51,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "mobile-badge-indicator",
+      "line": 54,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "editor-heading",
+      "line": 65,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "language-select",
+      "line": 72,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "mode-select",
+      "line": 81,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "file-upload-input",
+      "line": 96,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "btn-upload-file",
+      "line": 97,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "btn-load-sample",
+      "line": 98,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "btn-clear-code",
+      "line": 99,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "code-input",
+      "line": 106,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "line-count",
+      "line": 119,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "char-count",
+      "line": 121,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "btn-run",
+      "line": 124,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "btn-analyze",
+      "line": 130,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "results-heading",
+      "line": 146,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "btn-export-report",
+      "line": 149,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "results-badge",
+      "line": 153,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "results-container",
+      "line": 158,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "placeholder-state",
+      "line": 160,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "id",
+      "value": "results-output",
+      "line": 180,
+      "file": "frontend/index.html"
+    },
+    {
+      "kind": "file",
+      "value": "frontend/script.js",
+      "file": "frontend/script.js",
+      "line": 1
+    },
+    {
+      "kind": "id",
+      "value": "btn-copy-fix",
+      "line": 771,
+      "file": "frontend/script.js"
+    },
+    {
+      "kind": "id",
+      "value": "btn-apply-fix",
+      "line": 772,
+      "file": "frontend/script.js"
+    },
+    {
+      "kind": "id",
+      "value": "btn-demo-analyze-prompt",
+      "line": 857,
+      "file": "frontend/script.js"
+    },
+    {
+      "kind": "file",
+      "value": "frontend/style.css",
+      "file": "frontend/style.css",
+      "line": 1
+    }
+  ]
+}
